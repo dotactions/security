@@ -1,0 +1,13 @@
+name: Known positive
+
+on: push
+
+permissions:
+  contents: read
+
+jobs:
+  noop:
+    runs-on: ubuntu-latest
+    container: debian:latest
+    steps:
+      - run: "true"

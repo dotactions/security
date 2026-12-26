@@ -7,7 +7,8 @@ Reusable security-scanning workflows. Findings are reported by [`dotactions/sari
 - [Versioning](#versioning)
 - [Trivy Security Audit (`trivy-audit.yml`)](#trivy-security-audit-trivy-audityml)
 - [Semgrep SAST (`semgrep.yml`)](#semgrep-sast-semgrepyml)
-- [Run both in one workflow](#run-both-in-one-workflow)
+- [Zizmor Actions Audit (`zizmor.yml`)](#zizmor-actions-audit-zizmoryml)
+- [Run all in one workflow](#run-all-in-one-workflow)
 - [Releasing (maintainers)](#releasing-maintainers)
 
 ## Versioning
@@ -178,9 +179,62 @@ jobs:
             manage-issue: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
 ```
 
-## Run both in one workflow
+## Zizmor Actions Audit (`zizmor.yml`)
 
-Both workflows can be jobs of a single workflow file: they share the triggers and run in parallel. Their PR comments, tracking issues and artifacts have distinct names, so they don't overwrite each other.
+Runs [zizmor](https://docs.zizmor.sh) (pinned image) on the caller's workflows, `action.yml` files and Dependabot config, and reports the findings through [`dotactions/sarif-reporter`](https://github.com/dotactions/sarif-reporter). A `.github/zizmor.yml` in the caller repository is picked up automatically, for example to allow floating `dotactions` tags:
+
+```yaml
+# .github/zizmor.yml
+rules:
+    unpinned-uses:
+        config:
+            policies:
+                "dotactions/*": ref-pin
+                "*": hash-pin
+```
+
+### Permissions Required
+
+Both `write` permissions are required even with `manage-issue: false`: the called job requests them, and GitHub rejects the run if the caller grants less. Call this workflow at most once per calling workflow: the artifact name (`zizmor-sarif`) and comment tag (`zizmor`) are fixed.
+
+```yaml
+permissions:
+    contents: read
+    pull-requests: write # sticky PR comment
+    issues: write # tracking issue; required even if manage-issue is false
+```
+
+### Inputs
+
+| Name               | Description                                                                              | Required | Default |
+| :----------------- | :--------------------------------------------------------------------------------------- | :------- | :------ |
+| `path`             | File or directory to audit                                                               | No       | `"."`   |
+| `min-severity`     | Lowest severity to report: `informational`, `low`, `medium` or `high`                    | No       | `"low"` |
+| `online-audits`    | Run audits that query the GitHub API (e.g. known-vulnerable actions); an API error fails the job | No | `true`  |
+| `fail-on-findings` | Fail the workflow if findings are detected                                               | No       | `false` |
+| `upload-artifact`  | Upload the SARIF report as `zizmor-sarif`                                                | No       | `true`  |
+| `manage-issue`     | Create/update/close tracked GitHub issue                                                 | No       | `false` |
+| `post-comment`     | Create/update the sticky PR comment on PR events                                         | No       | `true`  |
+
+### Outputs
+
+| Name             | Description                 |
+| :--------------- | :-------------------------- |
+| `total-findings` | Number of findings reported |
+
+### Secrets
+
+| Name    | Description                                                  | Required |
+| :------ | :----------------------------------------------------------- | :------- |
+| `token` | GitHub token with pull-requests and issues write permissions | No       |
+
+### Usage
+
+See [Run all in one workflow](#run-all-in-one-workflow).
+
+## Run all in one workflow
+
+All workflows can be jobs of a single workflow file: they share the triggers and run in parallel. Their PR comments, tracking issues and artifacts have distinct names, so they don't overwrite each other.
 
 ```yaml
 # .github/workflows/security.yml
@@ -218,6 +272,12 @@ jobs:
         permissions: *permissions
         with:
             config: p/default p/golang
+            manage-issue: *manage-issue
+
+    zizmor:
+        uses: dotactions/security/.github/workflows/zizmor.yml@v0.4
+        permissions: *permissions
+        with:
             manage-issue: *manage-issue
 ```
 

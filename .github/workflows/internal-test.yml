@@ -5,6 +5,7 @@ on:
     paths: &paths
       - ".github/workflows/semgrep.yml"
       - ".github/workflows/trivy-audit.yml"
+      - ".github/workflows/zizmor.yml"
       - ".github/workflows/internal-test.yml"
       - ".semgrepignore"
       - "tests/**"
@@ -45,8 +46,20 @@ jobs:
       post-comment: false
       upload-artifact: false
 
+  zizmor:
+    uses: ./.github/workflows/zizmor.yml
+    permissions:
+      contents: read
+      pull-requests: write
+      issues: write
+    with:
+      path: tests/fixtures/zizmor/workflow.yml
+      online-audits: false
+      post-comment: false
+      upload-artifact: false
+
   assert:
-    needs: [semgrep, trivy]
+    needs: [semgrep, trivy, zizmor]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -54,8 +67,9 @@ jobs:
         env:
           SEMGREP: ${{ needs.semgrep.outputs.total-findings }}
           TRIVY: ${{ needs.trivy.outputs.total-findings }}
+          ZIZMOR: ${{ needs.zizmor.outputs.total-findings }}
         run: |
-          for pair in "semgrep=$SEMGREP" "trivy=$TRIVY"; do
+          for pair in "semgrep=$SEMGREP" "trivy=$TRIVY" "zizmor=$ZIZMOR"; do
             COUNT=${pair#*=}
             [ "${COUNT:-0}" -gt 0 ] 2>/dev/null || { echo "::error::${pair%%=*} reported '${COUNT}' findings, expected at least 1"; exit 1; }
           done
