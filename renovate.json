@@ -1,0 +1,23 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": "Only docker images in run: steps, which Dependabot can't see; Dependabot keeps the uses: SHAs",
+  "enabledManagers": ["custom.regex"],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Scanner images as name:tag@sha256:digest; internal-test.yml is left out because its EOL image must stay old",
+      "managerFilePatterns": ["/^\\.github/workflows/(semgrep|zizmor)\\.yml$/"],
+      "matchStrings": [
+        "(?<depName>[\\w./-]+):(?<currentValue>[\\w.-]+)@(?<currentDigest>sha256:[a-f0-9]{64})"
+      ],
+      "datasourceTemplate": "docker"
+    }
+  ],
+  "packageRules": [
+    {
+      "matchManagers": ["custom.regex"],
+      "commitMessagePrefix": "ci(tools):",
+      "minimumReleaseAge": "7 days"
+    }
+  ]
+}

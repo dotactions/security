@@ -1,0 +1,102 @@
+name: Zizmor Actions Audit
+
+on:
+  workflow_call:
+    inputs:
+      path:
+        description: "File or directory to audit; a directory covers its workflows, actions and Dependabot config"
+        type: string
+        default: "."
+      min-severity:
+        description: "Lowest severity to report: informational, low, medium or high"
+        type: string
+        default: "low"
+      online-audits:
+        description: "Run audits that query the GitHub API, e.g. known-vulnerable actions; an API error fails the job"
+        type: boolean
+        default: true
+      fail-on-findings:
+        description: "Fail the workflow if findings are detected"
+        type: boolean
+        default: false
+      upload-artifact:
+        description: "Upload the SARIF report as a job artifact"
+        type: boolean
+        default: true
+      manage-issue:
+        description: "Create, update and close a tracking issue"
+        type: boolean
+        default: false
+      post-comment:
+        description: "Create or update the sticky PR comment on pull request events"
+        type: boolean
+        default: true
+    outputs:
+      total-findings:
+        description: "Number of findings reported"
+        value: ${{ jobs.zizmor.outputs.total-findings }}
+    secrets:
+      token:
+        description: "GitHub token with pull-requests and issues write permissions"
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  zizmor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: write
+      issues: write
+    outputs:
+      total-findings: ${{ steps.report.outputs.total-findings }}
+    steps:
+      - name: Validate inputs
+        env:
+          MIN_SEVERITY: ${{ inputs.min-severity }}
+        run: |
+          case "$MIN_SEVERITY" in
+            informational|low|medium|high) ;;
+            *) echo "::error::min-severity must be 'informational', 'low', 'medium' or 'high', got '$MIN_SEVERITY'"; exit 1 ;;
+          esac
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # why: SARIF mode exits 0 on findings, so they still reach sarif-reporter, which owns fail-on-findings
+      - name: Run zizmor
+        env:
+          AUDIT_PATH: ${{ inputs.path }}
+          MIN_SEVERITY: ${{ inputs.min-severity }}
+          ZIZMOR_NO_ONLINE_AUDITS: ${{ !inputs.online-audits }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          docker run --rm -v "$PWD:/src:ro" -w /src -e GH_TOKEN -e ZIZMOR_NO_ONLINE_AUDITS \
+            ghcr.io/zizmorcore/zizmor:1.33.1@sha256:ecd3ffe6158de1322e05a044ed43749bee12b1dccb7e1a7859bc6ac4b2a1c516 \
+            --format sarif --min-severity "$MIN_SEVERITY" -- "$AUDIT_PATH" > zizmor.sarif
+
+      - name: Report zizmor Results
+        id: report
+        uses: dotactions/sarif-reporter@94ce5cbcd7afcaa808a38cd30cfe2236600831c9 # v0.3.1
+        if: hashFiles('zizmor.sarif') != ''
+        with:
+          title: "Zizmor Actions Report"
+          sarif-file: "zizmor.sarif"
+          comment-tag: "zizmor"
+          post-comment: ${{ inputs.post-comment }}
+          issue-title: "[Security Audit] Zizmor findings detected"
+          manage-issue: ${{ inputs.manage-issue }}
+          fail-on-findings: ${{ inputs.fail-on-findings }}
+          github-token: ${{ secrets.token || github.token }}
+
+      - name: Upload SARIF Artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && inputs.upload-artifact && hashFiles('zizmor.sarif') != ''
+        with:
+          name: zizmor-sarif
+          path: "zizmor.sarif"
+          retention-days: 30

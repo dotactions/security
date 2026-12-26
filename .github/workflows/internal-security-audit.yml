@@ -36,3 +36,14 @@ jobs:
     with:
       config: p/github-actions
       manage-issue: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
+
+  zizmor:
+    uses: ./.github/workflows/zizmor.yml
+    permissions:
+      contents: read
+      pull-requests: write
+      issues: write
+    with:
+      # why: the low-severity self-repository audit wants `$/` refs instead of `./`
+      min-severity: medium
+      manage-issue: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
